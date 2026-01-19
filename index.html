@@ -1,0 +1,316 @@
+
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+
+<div class="container-fluid py-3">
+    <div class="row g-3">
+        <!-- Left tools -->
+        <div class="col-12 col-md-3">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h5 class="mb-3">Tools</h5>
+
+                    <div class="mb-3">
+                        <label class="form-label">Upload Product Image</label>
+                        <input id="imgUpload" type="file" accept="image/*" class="form-control" />
+                        <div class="form-text">
+                            Tip: Image select karke corner handles drag karo. Exact resize ke liye slider use karo.
+                        </div>
+                    </div>
+
+                    <!-- Image scale slider -->
+                    <div class="mb-3">
+                        <label class="form-label">Image Size (Selected Image)</label>
+                        <input id="imgScale" type="range" min="10" max="200" value="100" class="form-range" />
+                        <div><span id="imgScaleVal">100</span>%</div>
+                    </div>
+
+                    <div class="d-grid gap-2">
+                        <button id="btnAddTitle" class="btn btn-outline-primary">Add Title Text</button>
+                        <button id="btnAddPrice" class="btn btn-outline-success">Add Price Tag</button>
+                        <button id="btnAddBadge" class="btn btn-outline-dark">Add Free Delivery Badge</button>
+                        <button id="btnDelete" class="btn btn-outline-danger">Delete Selected</button>
+                    </div>
+
+                    <hr />
+
+                    <div class="mb-2">
+                        <label class="form-label">Text Color</label>
+                        <input id="txtColor" type="color" class="form-control form-control-color" value="#000000" />
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label">Font Size</label>
+                        <input id="fontSize" type="range" min="10" max="120" value="36" class="form-range" />
+                        <div><span id="fontSizeVal">36</span> px</div>
+                    </div>
+
+                    <div class="d-grid gap-2 mt-3">
+                        <button id="btnExport" class="btn btn-primary">Download PNG (1000x1000)</button>
+                        <button id="btnClear" class="btn btn-secondary">Clear Canvas</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="alert alert-info mt-3">
+                Canvas size: <b>1000×1000</b> (Meesho)<br />
+                <b>How to resize:</b> Image select → corner handle drag OR slider change.
+            </div>
+        </div>
+
+        <!-- Canvas -->
+        <div class="col-12 col-md-9">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div style="border:1px dashed #ccc; display:inline-block;">
+                        <canvas id="c" width="1000" height="1000"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
+
+<script>
+    const canvas = new fabric.Canvas('c', {
+        preserveObjectStacking: true,
+        selection: true
+    });
+
+    canvas.setBackgroundColor('white', canvas.renderAll.bind(canvas));
+
+    const $ = (id) => document.getElementById(id);
+
+    function setScaleUI(val) {
+        const pct = Math.max(10, Math.min(200, Math.round(val)));
+        $('imgScale').value = pct;
+        $('imgScaleVal').innerText = pct;
+    }
+
+    function updateScaleUIFromActive() {
+        const obj = canvas.getActiveObject();
+        if (!obj || obj.type !== 'image') return;
+        // scaleX and scaleY usually same unless user stretched
+        setScaleUI(obj.scaleX * 100);
+    }
+
+    function applyTextSettings(obj) {
+        if (!obj || obj.type !== 'textbox') return;
+        obj.set({
+            fill: $('txtColor').value,
+            fontSize: parseInt($('fontSize').value, 10)
+        });
+        canvas.requestRenderAll();
+    }
+
+    // Upload Image
+    $('imgUpload').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (f) => {
+            fabric.Image.fromURL(f.target.result, (img) => {
+                // Fit image nicely in canvas (max 85% area)
+                const maxW = 850, maxH = 850;
+                const scale = Math.min(maxW / img.width, maxH / img.height);
+
+                img.set({
+                    left: 500,
+                    top: 500,
+                    originX: 'center',
+                    originY: 'center',
+                    selectable: true
+                });
+
+                img.scale(scale);
+
+                // Allow resize via corner handles
+                img.setControlsVisibility({
+                    mt: true, mb: true, ml: true, mr: true,
+                    tl: true, tr: true, bl: true, br: true,
+                    mtr: true
+                });
+
+                // Keep corners visible & nice
+                img.set({
+                    cornerColor: '#ffffff',
+                    cornerStrokeColor: '#111827',
+                    borderColor: '#111827',
+                    cornerSize: 12,
+                    transparentCorners: false
+                });
+
+                // Subtle shadow
+                img.set('shadow', new fabric.Shadow({
+                    color: 'rgba(0,0,0,0.25)',
+                    blur: 20,
+                    offsetX: 0,
+                    offsetY: 10
+                }));
+
+                canvas.add(img);
+                canvas.setActiveObject(img);
+                canvas.requestRenderAll();
+
+                // Update slider to current image scale
+                updateScaleUIFromActive();
+            });
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+    });
+
+    // Image size slider (works only when an image is selected)
+    $('imgScale').addEventListener('input', () => {
+        const obj = canvas.getActiveObject();
+        if (!obj || obj.type !== 'image') return;
+
+        const scale = parseInt($('imgScale').value, 10) / 100;
+
+        // keep scale uniform
+        obj.scaleX = scale;
+        obj.scaleY = scale;
+
+        $('imgScaleVal').innerText = $('imgScale').value;
+        canvas.requestRenderAll();
+    });
+
+    // Update slider when selection changes
+    canvas.on('selection:created', () => {
+        const obj = canvas.getActiveObject();
+        updateScaleUIFromActive();
+        applyTextSettings(obj);
+    });
+
+    canvas.on('selection:updated', () => {
+        const obj = canvas.getActiveObject();
+        updateScaleUIFromActive();
+        applyTextSettings(obj);
+    });
+
+    canvas.on('selection:cleared', () => {
+        // if nothing selected, keep slider value but user can't affect anything
+        // (optional) could disable slider
+    });
+
+    // When user resizes image with mouse handles, update slider live
+    canvas.on('object:scaling', (e) => {
+        const obj = e.target;
+        if (obj && obj.type === 'image') {
+            // scaling via handles can make scaleX != scaleY if user stretches
+            // we show scaleX as main percent
+            setScaleUI(obj.scaleX * 100);
+        }
+    });
+
+    // Add title text
+    $('btnAddTitle').addEventListener('click', () => {
+        const t = new fabric.Textbox('Product Title Here', {
+            left: 500, top: 80,
+            originX: 'center', originY: 'center',
+            width: 900,
+            textAlign: 'center',
+            fontWeight: '600',
+            fill: $('txtColor').value,
+            fontSize: parseInt($('fontSize').value, 10)
+        });
+        canvas.add(t);
+        canvas.setActiveObject(t);
+        canvas.requestRenderAll();
+    });
+
+    // Add price tag
+    $('btnAddPrice').addEventListener('click', () => {
+        const rect = new fabric.Rect({
+            left: 760, top: 860,
+            width: 220, height: 110,
+            rx: 18, ry: 18,
+            fill: '#10b981'
+        });
+
+        const txt = new fabric.Textbox('₹199', {
+            left: 870, top: 915,
+            originX: 'center', originY: 'center',
+            width: 200, textAlign: 'center',
+            fontWeight: '700',
+            fill: '#ffffff',
+            fontSize: 52
+        });
+
+        const group = new fabric.Group([rect, txt], {
+            left: 760, top: 860,
+            selectable: true
+        });
+
+        canvas.add(group);
+        canvas.setActiveObject(group);
+        canvas.requestRenderAll();
+    });
+
+    // Add badge
+    $('btnAddBadge').addEventListener('click', () => {
+        const badge = new fabric.Group([
+            new fabric.Circle({ radius: 70, fill: '#111827' }),
+            new fabric.Textbox('FREE\nDELIVERY', {
+                width: 140,
+                textAlign: 'center',
+                fontSize: 22,
+                fontWeight: '700',
+                fill: 'white',
+                top: -20,
+                left: -70
+            })
+        ], {
+            left: 120, top: 140,
+            originX: 'center',
+            originY: 'center'
+        });
+
+        canvas.add(badge);
+        canvas.setActiveObject(badge);
+        canvas.requestRenderAll();
+    });
+
+    // Delete selected object(s)
+    $('btnDelete').addEventListener('click', () => {
+        const obj = canvas.getActiveObject();
+        if (!obj) return;
+
+        if (obj.type === 'activeSelection') {
+            obj.forEachObject(o => canvas.remove(o));
+        } else {
+            canvas.remove(obj);
+        }
+
+        canvas.discardActiveObject();
+        canvas.requestRenderAll();
+    });
+
+    // Clear canvas
+    $('btnClear').addEventListener('click', () => {
+        canvas.getObjects().forEach(o => canvas.remove(o));
+        canvas.setBackgroundColor('white', canvas.renderAll.bind(canvas));
+    });
+
+    // Text settings
+    $('txtColor').addEventListener('input', () => applyTextSettings(canvas.getActiveObject()));
+    $('fontSize').addEventListener('input', () => {
+        $('fontSizeVal').innerText = $('fontSize').value;
+        applyTextSettings(canvas.getActiveObject());
+    });
+
+    // Export PNG
+    $('btnExport').addEventListener('click', () => {
+        canvas.discardActiveObject();
+        canvas.requestRenderAll();
+
+        const dataUrl = canvas.toDataURL({ format: 'png', quality: 1.0, multiplier: 1 });
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = `meesho-image-${Date.now()}.png`;
+        a.click();
+    });
+</script>
