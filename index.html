@@ -1,11 +1,12 @@
 
-
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
 
 <div class="container-fluid py-3">
-    <div>
-        <h3>Tauheed Khan</h3>
+    <div class="mb-2">
+        <h3 class="m-0">Tauheed Khan</h3>
+        <small class="text-muted">Meesho Image Builder (1000×1000) + Auto Designs + ZIP</small>
     </div>
+
     <div class="row g-3">
         <!-- Left tools -->
         <div class="col-12 col-md-3">
@@ -49,15 +50,28 @@
                     </div>
 
                     <div class="d-grid gap-2 mt-3">
-                        <button id="btnExport" class="btn btn-primary">Download PNG (1000x1000)</button>
+                        <button id="btnExport" class="btn btn-primary">Download PNG (Single)</button>
                         <button id="btnClear" class="btn btn-secondary">Clear Canvas</button>
+                    </div>
+
+                    <hr />
+
+                    <!-- AUTO DESIGN + ZIP -->
+                    <div class="d-grid gap-2">
+                        <button id="btnGenerate" class="btn btn-warning">Generate 8 Auto Designs</button>
+                        <button id="btnDownloadZip" class="btn btn-dark" disabled>Download ZIP (All Designs)</button>
+                    </div>
+
+                    <div class="mt-2 small text-muted" id="genStatus">
+                        Auto designs: not generated
                     </div>
                 </div>
             </div>
 
             <div class="alert alert-info mt-3">
                 Canvas size: <b>1000×1000</b> (Meesho)<br />
-                <b>How to resize:</b> Image select → corner handle drag OR slider change.
+                <b>Resize:</b> Image select → corner drag OR slider change.<br />
+                <b>Auto:</b> Generate → Download ZIP
             </div>
         </div>
 
@@ -75,16 +89,22 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
 <script>
+    // =========================
+    // CANVAS SETUP
+    // =========================
     const canvas = new fabric.Canvas('c', {
         preserveObjectStacking: true,
         selection: true
     });
 
     canvas.setBackgroundColor('white', canvas.renderAll.bind(canvas));
-
     const $ = (id) => document.getElementById(id);
+
+    // Generated images store
+    let generatedImages = []; // [{ name, dataUrl }]
 
     function setScaleUI(val) {
         const pct = Math.max(10, Math.min(200, Math.round(val)));
@@ -95,7 +115,6 @@
     function updateScaleUIFromActive() {
         const obj = canvas.getActiveObject();
         if (!obj || obj.type !== 'image') return;
-        // scaleX and scaleY usually same unless user stretched
         setScaleUI(obj.scaleX * 100);
     }
 
@@ -108,7 +127,13 @@
         canvas.requestRenderAll();
     }
 
-    // Upload Image
+    function setStatus(msg) {
+        $('genStatus').innerText = msg;
+    }
+
+    // =========================
+    // UPLOAD IMAGE
+    // =========================
     $('imgUpload').addEventListener('change', (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -116,28 +141,23 @@
         const reader = new FileReader();
         reader.onload = (f) => {
             fabric.Image.fromURL(f.target.result, (img) => {
-                // Fit image nicely in canvas (max 85% area)
                 const maxW = 850, maxH = 850;
                 const scale = Math.min(maxW / img.width, maxH / img.height);
 
                 img.set({
-                    left: 500,
-                    top: 500,
-                    originX: 'center',
-                    originY: 'center',
+                    left: 500, top: 500,
+                    originX: 'center', originY: 'center',
                     selectable: true
                 });
 
                 img.scale(scale);
 
-                // Allow resize via corner handles
                 img.setControlsVisibility({
                     mt: true, mb: true, ml: true, mr: true,
                     tl: true, tr: true, bl: true, br: true,
                     mtr: true
                 });
 
-                // Keep corners visible & nice
                 img.set({
                     cornerColor: '#ffffff',
                     cornerStrokeColor: '#111827',
@@ -146,7 +166,6 @@
                     transparentCorners: false
                 });
 
-                // Subtle shadow
                 img.set('shadow', new fabric.Shadow({
                     color: 'rgba(0,0,0,0.25)',
                     blur: 20,
@@ -158,22 +177,26 @@
                 canvas.setActiveObject(img);
                 canvas.requestRenderAll();
 
-                // Update slider to current image scale
                 updateScaleUIFromActive();
+
+                // reset generated
+                generatedImages = [];
+                $('btnDownloadZip').disabled = true;
+                setStatus("Auto designs: not generated");
             });
         };
         reader.readAsDataURL(file);
         e.target.value = '';
     });
 
-    // Image size slider (works only when an image is selected)
+    // =========================
+    // IMAGE SCALE SLIDER
+    // =========================
     $('imgScale').addEventListener('input', () => {
         const obj = canvas.getActiveObject();
         if (!obj || obj.type !== 'image') return;
 
         const scale = parseInt($('imgScale').value, 10) / 100;
-
-        // keep scale uniform
         obj.scaleX = scale;
         obj.scaleY = scale;
 
@@ -181,7 +204,7 @@
         canvas.requestRenderAll();
     });
 
-    // Update slider when selection changes
+    // selection events
     canvas.on('selection:created', () => {
         const obj = canvas.getActiveObject();
         updateScaleUIFromActive();
@@ -194,22 +217,14 @@
         applyTextSettings(obj);
     });
 
-    canvas.on('selection:cleared', () => {
-        // if nothing selected, keep slider value but user can't affect anything
-        // (optional) could disable slider
-    });
-
-    // When user resizes image with mouse handles, update slider live
     canvas.on('object:scaling', (e) => {
         const obj = e.target;
-        if (obj && obj.type === 'image') {
-            // scaling via handles can make scaleX != scaleY if user stretches
-            // we show scaleX as main percent
-            setScaleUI(obj.scaleX * 100);
-        }
+        if (obj && obj.type === 'image') setScaleUI(obj.scaleX * 100);
     });
 
-    // Add title text
+    // =========================
+    // TEXT / PRICE / BADGE
+    // =========================
     $('btnAddTitle').addEventListener('click', () => {
         const t = new fabric.Textbox('Product Title Here', {
             left: 500, top: 80,
@@ -225,95 +240,305 @@
         canvas.requestRenderAll();
     });
 
-    // Add price tag
-    $('btnAddPrice').addEventListener('click', () => {
-        const rect = new fabric.Rect({
-            left: 760, top: 860,
-            width: 220, height: 110,
-            rx: 18, ry: 18,
-            fill: '#10b981'
-        });
-
-        const txt = new fabric.Textbox('₹199', {
-            left: 870, top: 915,
+    function addPriceTag(c, priceText, x, y, theme) {
+        const fill = theme === 'dark' ? '#111827' : '#10b981';
+        const rect = new fabric.Rect({ left: x, top: y, width: 240, height: 110, rx: 18, ry: 18, fill });
+        const txt = new fabric.Textbox(priceText, {
+            left: x + 120, top: y + 55,
             originX: 'center', originY: 'center',
-            width: 200, textAlign: 'center',
-            fontWeight: '700',
+            width: 220, textAlign: 'center',
+            fontWeight: '800',
             fill: '#ffffff',
-            fontSize: 52
+            fontSize: 54
         });
+        c.add(new fabric.Group([rect, txt], { left: x, top: y, selectable: false, evented: false }));
+    }
 
-        const group = new fabric.Group([rect, txt], {
-            left: 760, top: 860,
-            selectable: true
-        });
-
-        canvas.add(group);
-        canvas.setActiveObject(group);
-        canvas.requestRenderAll();
-    });
-
-    // Add badge
-    $('btnAddBadge').addEventListener('click', () => {
+    function addBadge(c, label, x, y) {
         const badge = new fabric.Group([
             new fabric.Circle({ radius: 70, fill: '#111827' }),
-            new fabric.Textbox('FREE\nDELIVERY', {
+            new fabric.Textbox(label, {
                 width: 140,
                 textAlign: 'center',
-                fontSize: 22,
-                fontWeight: '700',
+                fontSize: 20,
+                fontWeight: '800',
                 fill: 'white',
-                top: -20,
+                top: -22,
                 left: -70
             })
         ], {
-            left: 120, top: 140,
-            originX: 'center',
-            originY: 'center'
+            left: x, top: y,
+            originX: 'center', originY: 'center',
+            selectable: false, evented: false
         });
+        c.add(badge);
+    }
 
-        canvas.add(badge);
-        canvas.setActiveObject(badge);
+    function addFeaturePanel(c, lines, x, y) {
+        const panel = new fabric.Rect({ left: x, top: y, width: 360, height: 560, rx: 18, ry: 18, fill: '#111827' });
+        const t = new fabric.Textbox(lines.join('\n'), {
+            left: x + 20, top: y + 20,
+            width: 320,
+            fill: 'white',
+            fontSize: 30,
+            fontWeight: '700'
+        });
+        c.add(panel);
+        c.add(t);
+    }
+
+    function addTopTitle(c, text) {
+        const t = new fabric.Textbox(text, {
+            left: 500, top: 70,
+            originX: 'center', originY: 'center',
+            width: 920,
+            textAlign: 'center',
+            fontWeight: '800',
+            fill: '#111827',
+            fontSize: 44
+        });
+        c.add(t);
+    }
+
+    function addBottomStrip(c, text) {
+        const strip = new fabric.Rect({ left: 0, top: 900, width: 1000, height: 100, fill: '#111827' });
+        const t = new fabric.Textbox(text, {
+            left: 500, top: 950,
+            originX: 'center', originY: 'center',
+            width: 940,
+            textAlign: 'center',
+            fontWeight: '700',
+            fill: '#ffffff',
+            fontSize: 36
+        });
+        c.add(strip);
+        c.add(t);
+    }
+
+    $('btnAddPrice').addEventListener('click', () => {
+        addPriceTag(canvas, '₹199', 740, 860, 'green');
         canvas.requestRenderAll();
     });
 
-    // Delete selected object(s)
+    $('btnAddBadge').addEventListener('click', () => {
+        addBadge(canvas, 'FREE\nDELIVERY', 120, 140);
+        canvas.requestRenderAll();
+    });
+
     $('btnDelete').addEventListener('click', () => {
         const obj = canvas.getActiveObject();
         if (!obj) return;
 
-        if (obj.type === 'activeSelection') {
-            obj.forEachObject(o => canvas.remove(o));
-        } else {
-            canvas.remove(obj);
-        }
+        if (obj.type === 'activeSelection') obj.forEachObject(o => canvas.remove(o));
+        else canvas.remove(obj);
 
         canvas.discardActiveObject();
         canvas.requestRenderAll();
     });
 
-    // Clear canvas
     $('btnClear').addEventListener('click', () => {
         canvas.getObjects().forEach(o => canvas.remove(o));
         canvas.setBackgroundColor('white', canvas.renderAll.bind(canvas));
+        generatedImages = [];
+        $('btnDownloadZip').disabled = true;
+        setStatus("Auto designs: not generated");
     });
 
-    // Text settings
     $('txtColor').addEventListener('input', () => applyTextSettings(canvas.getActiveObject()));
     $('fontSize').addEventListener('input', () => {
         $('fontSizeVal').innerText = $('fontSize').value;
         applyTextSettings(canvas.getActiveObject());
     });
 
-    // Export PNG
+    // Single export
     $('btnExport').addEventListener('click', () => {
         canvas.discardActiveObject();
         canvas.requestRenderAll();
-
         const dataUrl = canvas.toDataURL({ format: 'png', quality: 1.0, multiplier: 1 });
         const a = document.createElement('a');
         a.href = dataUrl;
         a.download = `meesho-image-${Date.now()}.png`;
         a.click();
+    });
+
+    // =========================
+    // AUTO DESIGNS (8 variations)
+    // =========================
+
+    function getMainProductImageFromJSON(json) {
+        if (!json || !json.objects) return null;
+        // pick largest image object by width*height*scale (best guess)
+        const imgs = json.objects.filter(o => o.type === 'image');
+        if (!imgs.length) return null;
+
+        imgs.sort((a, b) => {
+            const aScore = (a.width || 0) * (a.height || 0) * (a.scaleX || 1) * (a.scaleY || 1);
+            const bScore = (b.width || 0) * (b.height || 0) * (b.scaleX || 1) * (b.scaleY || 1);
+            return bScore - aScore;
+        });
+        return imgs[0];
+    }
+
+    function applyBaseLook(c) {
+        // ensure a clean base bg
+        c.setBackgroundColor('white', c.renderAll.bind(c));
+    }
+
+    function addSoftBg(c, color) {
+        const bg = new fabric.Rect({
+            left: 0, top: 0, width: 1000, height: 1000,
+            fill: color,
+            selectable: false, evented: false
+        });
+        c.add(bg);
+        bg.sendToBack();
+    }
+
+    // Clone current canvas (with your resized product) and apply variation
+    function cloneCanvasToDataUrl(variationFn) {
+        return new Promise((resolve) => {
+            const json = canvas.toJSON();
+
+            // must have at least 1 image
+            const mainImg = getMainProductImageFromJSON(json);
+            if (!mainImg) {
+                alert("Pehle product image upload karo (auto designs ke liye).");
+                resolve(null);
+                return;
+            }
+
+            const temp = new fabric.Canvas(null, { width: 1000, height: 1000 });
+
+            temp.loadFromJSON(json, () => {
+                applyBaseLook(temp);
+
+                // Make all existing objects non-selectable in temp export
+                temp.getObjects().forEach(o => {
+                    o.selectable = false;
+                    o.evented = false;
+                });
+
+                // Apply template overlay
+                variationFn(temp);
+
+                temp.discardActiveObject();
+                temp.requestRenderAll();
+
+                const url = temp.toDataURL({ format: 'png', quality: 1.0, multiplier: 1 });
+                temp.dispose();
+                resolve(url);
+            });
+        });
+    }
+
+    const variations = [
+        {
+            name: "01-white-title-price",
+            apply: (c) => {
+                addTopTitle(c, "BEST QUALITY PRODUCT");
+                addPriceTag(c, "₹199", 740, 860, "green");
+            }
+        },
+        {
+            name: "02-soft-blue-badge-price",
+            apply: (c) => {
+                addSoftBg(c, "#e9f5ff");
+                addBadge(c, "FREE\nDELIVERY", 120, 140);
+                addPriceTag(c, "₹199", 60, 840, "dark");
+            }
+        },
+        {
+            name: "03-soft-cream-bottom-strip",
+            apply: (c) => {
+                addSoftBg(c, "#fff7ed");
+                addBottomStrip(c, "ORDER NOW • COD AVAILABLE");
+                addPriceTag(c, "₹199", 730, 40, "dark");
+            }
+        },
+        {
+            name: "04-feature-panel-left",
+            apply: (c) => {
+                addSoftBg(c, "#f5f5f5");
+                addFeaturePanel(c, ["• Strong", "• Durable", "• Easy Use", "• Best for Meesho"], 40, 220);
+                addPriceTag(c, "₹199", 720, 840, "green");
+            }
+        },
+        {
+            name: "05-minimal-top-right",
+            apply: (c) => {
+                addSoftBg(c, "#ffffff");
+                addPriceTag(c, "₹199", 740, 40, "dark");
+                addBadge(c, "NEW", 140, 860);
+            }
+        },
+        {
+            name: "06-dark-strip-bottom",
+            apply: (c) => {
+                addSoftBg(c, "#f0fdf4");
+                addBottomStrip(c, "FREE DELIVERY • BEST PRICE");
+                addBadge(c, "BEST\nSELLER", 860, 160);
+            }
+        },
+        {
+            name: "07-promo-left-price-bottom",
+            apply: (c) => {
+                addSoftBg(c, "#fff1f2");
+                addTopTitle(c, "LIMITED OFFER");
+                addBadge(c, "HOT\nDEAL", 140, 170);
+                addPriceTag(c, "₹199", 740, 860, "green");
+            }
+        },
+        {
+            name: "08-clean-feature-bottom",
+            apply: (c) => {
+                addSoftBg(c, "#eef2ff");
+                addBottomStrip(c, "HIGH QUALITY • EASY TO USE");
+                addPriceTag(c, "₹199", 60, 60, "dark");
+            }
+        }
+    ];
+
+    // Generate variations
+    $('btnGenerate').addEventListener('click', async () => {
+        setStatus("Generating designs... please wait");
+        $('btnDownloadZip').disabled = true;
+        generatedImages = [];
+
+        for (let i = 0; i < variations.length; i++) {
+            const v = variations[i];
+            const url = await cloneCanvasToDataUrl(v.apply);
+            if (url) generatedImages.push({ name: v.name, dataUrl: url });
+        }
+
+        if (generatedImages.length) {
+            $('btnDownloadZip').disabled = false;
+            setStatus(`Auto designs generated: ${generatedImages.length}`);
+            alert(`${generatedImages.length} designs generated ✅ अब Download ZIP दबाओ`);
+        } else {
+            setStatus("Auto designs: not generated");
+        }
+    });
+
+    // Download ZIP
+    $('btnDownloadZip').addEventListener('click', async () => {
+        if (!generatedImages.length) return;
+
+        setStatus("Preparing ZIP...");
+        const zip = new JSZip();
+        const folder = zip.folder("meesho-designs");
+
+        generatedImages.forEach((img, idx) => {
+            const base64 = img.dataUrl.split(",")[1];
+            folder.file(`${idx + 1}-${img.name}.png`, base64, { base64: true });
+        });
+
+        const blob = await zip.generateAsync({ type: "blob" });
+
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `meesho-designs-${Date.now()}.zip`;
+        a.click();
+
+        setStatus(`ZIP downloaded ✅ (${generatedImages.length} images)`);
     });
 </script>
